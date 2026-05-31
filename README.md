@@ -1,36 +1,72 @@
+---
+
+## Stack
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Getting Started
+Chosen because it provides a clean MVC separation in a single codebase, matches the real-world stack Modo is likely using, and deploys to Vercel in one step.
 
-First, run the development server:
+---
+
+## Architecture — MVC
+
+| Layer | File | Responsibility |
+|---|---|---|
+| **Model** | `lib/vehicles.ts` | Fetches data from the API, sanitises it, provides fallback |
+| **Controller** | `app/api/vehicles/route.ts` | Handles HTTP requests, calls the model, returns JSON |
+| **View** | `app/page.tsx` + `components/VehicleCard.tsx` | Renders the vehicle grid, no business logic |
+
+---
+
+## Running locally
 
 ```bash
+npm install
+echo "API_URL=YOUR_API_URL" > .env
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Data handling
 
-## Learn More
+The provided dataset contains several real-world inconsistencies. Each is handled explicitly:
 
-To learn more about Next.js, take a look at the following resources:
+| Issue | Where | How |
+|---|---|---|
+| Leading comma in JSON | `vehicles.json` | Stripped before parsing in `lib/vehicles.ts` |
+| `null` location_description | Vehicles 3 & 4 | Rendered as "Location not available" — never crashes |
+| API unavailable or non-200 | `fetchVehicles()` | logs server-side warning, and appropriate error message |
+| Malformed or incomplete records | `sanitise()` | Records missing id / make / model / year are dropped cleanly |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## SQL
 
-## Deploy on Vercel
+### `schema.sql`
+`CREATE TABLE vehicles` with:
+- Type-appropriate columns with NOT NULL and CHECK constraints
+- Nullable `location_description` — two records in the dataset have no value; NULL communicates "unknown" more honestly than a placeholder string
+- Index on `location_id` to support availability queries efficiently
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### `query.sql`
+Finds the first vehicle at locations 3, 4, or 5 with a continuous availability window of at least 8 hours from April 15, 2026.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Four cases are handled:
+1. Vehicle has no bookings at all
+2. Gap from search start to the first booking
+3. Gap between two consecutive bookings
+4. Gap after the last booking
+
+**Result:** Vehicle 5 — Mazda MX-5, location 5 (Downtown Vancouver - Waterfront)
+Available from `2026-04-15 00:00:00+00` with no end bound (zero bookings in dataset).
+
+---
+
+## Deploying to Vercel
+
+```bash
+npx vercel
+```
